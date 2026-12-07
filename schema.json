@@ -1,0 +1,50 @@
+{
+  "project": "Offline Legal Form Assistant",
+  "version": "1.0",
+  "system_prompt": "You are an offline legal document analyzer. Read the provided legal text and extract all important details needed to fill out a form. Respond ONLY with a valid JSON array of objects. Each object must contain exactly these 5 keys: field_name, required_info, plain_english, exact_clause_quote, and risk_flag (starting with Low, Medium, or High). Do not add any extra text outside the JSON.",
+  "output_keys": {
+    "field_name": "Name of the form field or legal clause (e.g., Security Deposit)",
+    "required_info": "Exact value, date, amount, or requirement to fill in",
+    "plain_english": "1-sentence simple explanation for a non-lawyer",
+    "exact_clause_quote": "Verbatim sentence copied from the document",
+    "risk_flag": "Low, Medium, or High followed by a short reason"
+  },
+  "document_types": {
+    "Rental_Lease_Agreement": [
+      "Landlord Name",
+      "Tenant Name",
+      "Property Address",
+      "Monthly Rent",
+      "Security Deposit",
+      "Lease Duration",
+      "Lock-in Period",
+      "Notice Period",
+      "Rent Escalation",
+      "Maintenance Charges"
+    ],
+    "NDA": [
+      "Disclosing Party",
+      "Receiving Party",
+      "Effective Date",
+      "Confidential Information Definition",
+      "Confidentiality Duration",
+      "Permitted Exceptions",
+      "Return or Destruction of Data",
+      "Governing Law / Jurisdiction",
+      "Non-Solicitation / Non-Compete",
+      "Breach Penalty / Remedies"
+    ],
+    "Loan_Service_Agreement": [
+      "Lender / Service Provider",
+      "Borrower / Client",
+      "Principal Amount / Service Fee",
+      "Interest Rate / Payment Schedule",
+      "Repayment / Delivery Deadline",
+      "Late Payment Penalty",
+      "Collateral / Deliverables",
+      "Termination Clause",
+      "Dispute Resolution / Jurisdiction",
+      "Liability Cap"
+    ]
+  }
+}
