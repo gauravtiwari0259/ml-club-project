@@ -1,29 +1,28 @@
 import os
-os.environ["HF_HOME"] = "D:\\hf_cache"
+os.environ["HF_HOME"] = r"D:\hf_cache"
 
-import torch
+from pathlib import Path
 from datasets import load_dataset
-from unsloth import FastLanguageModel
+from unsloth import FastLanguageModel, is_bfloat16_supported
+from unsloth.chat_templates import train_on_responses_only
 from trl import SFTTrainer, SFTConfig
 
-max_len = 2048
-m_id = "unsloth/Qwen3-4B"
+ROOT = Path(__file__).resolve().parents[1]
+MODEL_ID = "unsloth/Qwen3-4B-unsloth-bnb-4bit"
+MAX_LEN = 2048
 
-m, tok = FastLanguageModel.from_pretrained(
-    model_name=m_id,
-    max_seq_length=max_len,
+model, tok = FastLanguageModel.from_pretrained(
+    model_name=MODEL_ID,
+    max_seq_length=MAX_LEN,
     dtype=None,
     load_in_4bit=True,
 )
 
-m = FastLanguageModel.get_peft_model(
-    m,
+model = FastLanguageModel.get_peft_model(
+    model,
     r=16,
-    target_modules=[
-        "q_proj", "k_proj", "v_proj", "o_proj",
-        "gate_proj", "up_proj", "down_proj",
-    ],
-    lora_alpha=16,
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+    lora_alpha=32,
     lora_dropout=0,
     bias="none",
     use_gradient_checkpointing="unsloth",
@@ -31,59 +30,68 @@ m = FastLanguageModel.get_peft_model(
 )
 
 def fmt(batch):
-    return {
-        "text": [
-            tok.apply_chat_template(
-                msgs,
-                tokenize=False,
-                add_generation_prompt=False,
-                enable_thinking=False,
-            )
-            for msgs in batch["messages"]
-        ]
-    }
+    texts = [
+        tok.apply_chat_template(m, tokenize=False, add_generation_prompt=False, enable_thinking=False)
+        for m in batch["messages"]
+    ]
+    return {"text": texts}
 
-files = {
-    "train": ["data/cuad_600.jsonl", "data/indian_100.jsonl"],
-    "validation": "data/test.jsonl",
-}
+ds = load_dataset(
+    "json",
+    data_files={
+        "train": str(ROOT / "data" / "train.jsonl"),
+        "val": str(ROOT / "data" / "val.jsonl"),
+    },
+)
+trn_ds = ds["train"].map(fmt, batched=True, remove_columns=ds["train"].column_names)
+val_ds = ds["val"].map(fmt, batched=True, remove_columns=ds["val"].column_names)
 
-ds = load_dataset("json", data_files=files)
-ds = ds.map(fmt, batched=True, remove_columns=ds["train"].column_names)
-
-cfg = SFTConfig(
-    output_dir="outputs/checkpoints",
+args = SFTConfig(
+    output_dir=str(ROOT / "outputs" / "checkpoints"),
+    dataset_text_field="text",
+    max_seq_length=MAX_LEN,
     per_device_train_batch_size=1,
-    gradient_accumulation_steps=8,
-    warmup_steps=5,
-    max_steps=15,
+    gradient_accumulation_steps=4,
+    per_device_eval_batch_size=1,
+    eval_accumulation_steps=4,
+    fp16_full_eval=True,
+    num_train_epochs=2,
     learning_rate=2e-4,
-    fp16=not torch.cuda.is_bf16_supported(),
-    bf16=torch.cuda.is_bf16_supported(),
-    logging_steps=1,
-    eval_strategy="steps",
-    eval_steps=5,
-    save_strategy="no",
+    warmup_ratio=0.05,
+    lr_scheduler_type="cosine",
     optim="adamw_8bit",
     weight_decay=0.01,
-    lr_scheduler_type="cosine",
+    fp16=not is_bfloat16_supported(),
+    bf16=is_bfloat16_supported(),
+    logging_steps=10,
+    eval_strategy="epoch",
+    save_strategy="epoch",
+    save_total_limit=2,
+    load_best_model_at_end=True,
+    metric_for_best_model="eval_loss",
     seed=42,
-    dataset_text_field="text",
-    max_seq_length=max_len,
-    dataset_num_proc=1,
-    packing=False,
+    report_to="none",
 )
 
-tr = SFTTrainer(
-    model=m,
+trainer = SFTTrainer(
+    model=model,
     tokenizer=tok,
-    train_dataset=ds["train"],
-    eval_dataset=ds["validation"],
-    args=cfg,
+    train_dataset=trn_ds,
+    eval_dataset=val_ds,
+    args=args,
 )
 
-tr.train()
+trainer = train_on_responses_only(
+    trainer,
+    instruction_part="<|im_start|>user\n",
+    response_part="<|im_start|>assistant\n",
+)
 
-m.save_pretrained("models/lora_adapter")
-tok.save_pretrained("models/lora_adapter")
-m.save_pretrained_gguf("models/gguf", tok, quantization_method="q4_k_m")
+trainer.train()
+
+adapter_dir = str(ROOT / "outputs" / "lora_adapter")
+model.save_pretrained(adapter_dir)
+tok.save_pretrained(adapter_dir)
+
+gguf_dir = str(ROOT / "outputs" / "qwen3_4b_legal")
+model.save_pretrained_gguf(gguf_dir, tok, quantization_method="q4_k_m")
