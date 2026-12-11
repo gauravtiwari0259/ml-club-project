@@ -1,1 +1,9 @@
 ﻿data/CUAD_v1.zip
+
+.venv/
+outputs/
+models/
+unsloth_compiled_cache/
+*.gguf
+*.safetensors
+__pycache__/
