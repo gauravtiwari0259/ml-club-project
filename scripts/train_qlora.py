@@ -1,5 +1,9 @@
 import os
 os.environ["HF_HOME"] = r"D:\hf_cache"
+os.environ["HF_HUB_DISABLE_XET"] = "1"
+os.environ["HF_HUB_DOWNLOAD_TIMEOUT"] = "300"
+os.environ["HF_HUB_ETAG_TIMEOUT"] = "60"
+
 
 from pathlib import Path
 from datasets import load_dataset
